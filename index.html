@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#111317">
+<title>LED Control</title>
+<style>
+  :root {
+    --bg: #111317; --card: #1b1e24; --line: #2a2f38; --text: #eef0f3; --muted: #8a919c;
+    --accent: #ff8a3d; --ok: #3ecf8e; --err: #ff5d5d;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+         padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); }
+  h1 { font-size: 22px; margin: 4px 0 14px; display: flex; align-items: center; gap: 10px; }
+  h1 .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--swatch, var(--accent));
+            box-shadow: 0 0 14px var(--swatch, var(--accent)); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 12px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  button { font: inherit; color: var(--text); background: #262a32; border: 1px solid var(--line);
+           border-radius: 12px; padding: 12px 14px; cursor: pointer; }
+  button:active { transform: scale(.97); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #1a1006; font-weight: 600; }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+  .dev { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .dev:first-of-type { border-top: 0; }
+  .dev .name { flex: 1; min-width: 0; }
+  .dev .name b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dev .name small { color: var(--muted); }
+  .pill { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+  .pill.on { background: var(--ok); } .pill.err { background: var(--err); }
+  .dev button { padding: 8px 10px; font-size: 14px; }
+  .swatches { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 12px; }
+  .swatches span { aspect-ratio: 1; border-radius: 12px; border: 2px solid transparent; }
+  .swatches span.sel { border-color: #fff; }
+  input[type=color] { width: 100%; height: 48px; border: 0; border-radius: 12px; background: none; padding: 0; }
+  label.slider { display: block; margin-top: 12px; color: var(--muted); font-size: 14px; }
+  label.slider output { float: right; color: var(--text); }
+  input[type=range] { width: 100%; margin-top: 6px; accent-color: var(--accent); height: 28px; }
+  select { width: 100%; font: inherit; color: var(--text); background: #262a32; border: 1px solid var(--line);
+           border-radius: 12px; padding: 12px; margin-bottom: 8px; }
+  .muted { color: var(--muted); font-size: 14px; }
+  #status { color: var(--muted); font-size: 14px; text-align: center; min-height: 20px; }
+  .warn { background: #3a2412; border-color: #6b3d18; }
+  dialog { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 18px;
+           width: min(420px, calc(100vw - 32px)); padding: 16px; }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+</style>
+</head>
+<body>
+<h1><span class="dot"></span>LED Control</h1>
+
+<div class="card warn" id="nobt" hidden>
+  <b>Bluetooth indisponible dans ce navigateur.</b>
+  <p class="muted">Sur iPhone, ouvre cette page dans l'app gratuite <b>Bluefy – Web BLE Browser</b> (App Store). Safari ne permet pas le Bluetooth.</p>
+</div>
+
+<div class="card">
+  <h2>Appareils</h2>
+  <div id="devices"><p class="muted">Aucune LED. Ferme les apps Keepsmile / Lotus Lamp sur ce téléphone, puis ajoute tes LEDs une par une.</p></div>
+  <button class="primary" style="width:100%;margin-top:8px" id="add">+ Ajouter une LED</button>
+</div>
+
+<div class="card">
+  <div class="row">
+    <button id="on">Allumer</button>
+    <button id="off">Éteindre</button>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Couleur</h2>
+  <div class="swatches" id="swatches"></div>
+  <input type="color" id="picker" value="#ff8a3d">
+  <label class="slider">Luminosité <output id="bOut">100</output>
+    <input type="range" id="bright" min="1" max="100" value="100"></label>
+</div>
+
+<div class="card">
+  <h2>Effets</h2>
+  <select id="fxKs"></select>
+  <select id="fxLotus"></select>
+  <label class="slider">Vitesse <output id="sOut">50</output>
+    <input type="range" id="speed" min="1" max="100" value="50"></label>
+  <div class="row" style="margin-top:10px">
+    <button id="runKs">Lancer Keepsmile</button>
+    <button id="runLotus">Lancer Hovvida</button>
+  </div>
+</div>
+
+<p id="status"></p>
+
+<dialog id="cal">
+  <h2 style="margin-top:0;font-size:17px" id="calTitle">Réglage couleur</h2>
+  <p class="muted">1. Teste les couleurs pures. Si la LED n'affiche pas la bonne, change l'ordre.</p>
+  <div class="row" style="margin-bottom:8px">
+    <button data-t="255,0,0">Rouge</button><button data-t="0,255,0">Vert</button>
+    <button data-t="0,0,255">Bleu</button><button data-t="255,255,255">Blanc</button>
+  </div>
+  <select id="order"></select>
+  <p class="muted">2. Avec « Blanc », dose chaque couleur pour que tes LEDs aient le même rendu.</p>
+  <label class="slider">Rouge <output id="gR"></output><input type="range" min="0" max="100" id="gainR"></label>
+  <label class="slider">Vert <output id="gG"></output><input type="range" min="0" max="100" id="gainG"></label>
+  <label class="slider">Bleu <output id="gB"></output><input type="range" min="0" max="100" id="gainB"></label>
+  <div class="row" style="margin-top:14px">
+    <button id="calReset">Réinitialiser</button>
+    <button class="primary" id="calClose">Fermer</button>
+  </div>
+</dialog>
+
+<script>
+"use strict";
+const u16 = s => `0000${s}-0000-1000-8000-00805f9b34fb`;
+const clamp = (v, top = 255) => Math.max(0, Math.min(top, Math.round(v)));
+
+/* ---------- Protocoles ---------- */
+const Keepsmile = {
+  label: "Keepsmile",
+  match: n => /^KS/i.test(n),
+  chars: [u16("afd1"), u16("afd2")],
+  init: () => [[0x5F, 0x01, 0x00, 0xF5]],
+  power: on => [[0x5B, on ? 0xF0 : 0x0F, 0x00, 0xB5]],
+  color: (r, g, b, br) => [[0x5A, 0x00, 0x01, r, g, b, 0x00, br, 0x00, 0xA5]],
+  effects: ["Saut 7 couleurs", "Saut RVB", "Pulsation 7 couleurs", "Pulsation RVB",
+    "Pulsation rouge", "Pulsation vert", "Pulsation bleu", "Pulsation jaune", "Pulsation cyan",
+    "Pulsation violet", "Pulsation blanc", "Pulsation rouge/vert", "Pulsation rouge/bleu",
+    "Pulsation vert/bleu", "Stroboscope 7 couleurs", "Stroboscope RVB", "Strobo rouge",
+    "Strobo vert", "Strobo bleu", "Strobo jaune", "Strobo cyan", "Strobo violet", "Strobo blanc"],
+  effect: (i, sp, br) => [[0x5C, 0x00, 0x80 + i, sp, br, 0x00, 0xC5]],
+};
+const LOTUS_FX = [
+  ["Saut rouge/vert/bleu", 0x87], ["Saut 7 couleurs", 0x88], ["Fondu rouge/vert/bleu", 0x89],
+  ["Fondu 7 couleurs", 0x8A], ["Fondu rouge", 0x8B], ["Fondu vert", 0x8C], ["Fondu bleu", 0x8D],
+  ["Fondu jaune", 0x8E], ["Fondu cyan", 0x8F], ["Fondu violet", 0x90], ["Fondu blanc", 0x91],
+  ["Fondu rouge/vert", 0x92], ["Fondu rouge/bleu", 0x93], ["Fondu vert/bleu", 0x94],
+  ["Clignotement 7 couleurs", 0x95], ["Clignotement rouge", 0x96], ["Clignotement vert", 0x97],
+  ["Clignotement bleu", 0x98], ["Clignotement jaune", 0x99], ["Clignotement cyan", 0x9A],
+  ["Clignotement violet", 0x9B], ["Clignotement blanc", 0x9C]];
+const Lotus = {
+  label: "Hovvida",
+  match: n => /^(ELK|MELK|BLEDOM|LEDBLE|LEDNET)/i.test(n),
+  chars: [u16("fff3"), u16("ffe1"), u16("ffd9")],
+  init: () => [],
+  power: on => [[0x7E, 0x00, 0x04, on ? 0xF0 : 0x00, 0x00, on ? 0x01 : 0x00, 0xFF, 0x00, 0xEF]],
+  color: (r, g, b, br) => [[0x7E, 0x00, 0x05, 0x03, r, g, b, 0x00, 0xEF],
+                           [0x7E, 0x00, 0x01, clamp(br, 100), 0, 0, 0, 0, 0xEF]],
+  effects: LOTUS_FX.map(e => e[0]),
+  effect: (i, sp) => [[0x7E, 0x00, 0x03, LOTUS_FX[i][1], 0x03, 0, 0, 0, 0xEF],
+                      [0x7E, 0x00, 0x02, clamp(sp, 100), 0, 0, 0, 0, 0xEF]],
+};
+const PROTOS = [Keepsmile, Lotus];
+const SERVICES = ["afd0", "fff0", "ffe0", "ffd0", "ffd5"].map(u16);
+
+/* ---------- Réglages enregistrés (par nom de LED) ---------- */
+const ORDERS = ["RGB", "RBG", "GRB", "GBR", "BRG", "BGR"];
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+const calib = name => store.get("cal:" + name, { order: "RGB", gain: [100, 100, 100] });
+
+/* ---------- Bluetooth ---------- */
+const leds = [];
+const $ = id => document.getElementById(id);
+const status = t => { $("status").textContent = t; };
+
+class Led {
+  constructor(device, proto) { this.device = device; this.proto = proto; this.char = null; this.queue = Promise.resolve(); }
+  get name() { return this.device.name || "LED"; }
+  get connected() { return !!(this.device.gatt && this.device.gatt.connected && this.char); }
+  async connect() {
+    const server = await this.device.gatt.connect();
+    const services = await server.getPrimaryServices();
+    for (const uuid of this.proto.chars) {
+      for (const s of services) {
+        try { this.char = await s.getCharacteristic(uuid); break; } catch {}
+      }
+      if (this.char) break;
+    }
+    if (!this.char) throw new Error("caractéristique d'écriture introuvable");
+    await this.send(this.proto.init());
+  }
+  adjust(r, g, b) {
+    const c = calib(this.name);
+    const v = { R: clamp(r * c.gain[0] / 100), G: clamp(g * c.gain[1] / 100), B: clamp(b * c.gain[2] / 100) };
+    return [...c.order].map(k => v[k]);
+  }
+  send(packets) {
+    if (!packets || !packets.length) return this.queue;
+    this.queue = this.queue.then(async () => {
+      if (!this.connected) return;
+      for (const p of packets) {
+        const data = new Uint8Array(p);
+        if (this.char.writeValueWithoutResponse && this.char.properties.writeWithoutResponse)
+          await this.char.writeValueWithoutResponse(data);
+        else await this.char.writeValue(data);
+        if (packets.length > 1) await new Promise(r => setTimeout(r, 40));
+      }
+    }).catch(e => status("Erreur d'envoi : " + e.message));
+    return this.queue;
+  }
+}
+
+async function addLed() {
+  if (!navigator.bluetooth) { $("nobt").hidden = false; return; }
+  try {
+    const device = await navigator.bluetooth.requestDevice({
+      filters: ["KS", "ELK", "MELK", "BLEDOM", "LEDBLE", "LEDNET"].map(p => ({ namePrefix: p })),
+      optionalServices: SERVICES,
+    });
+    if (leds.some(l => l.device.id === device.id)) { status("Cette LED est déjà ajoutée."); return; }
+    const proto = PROTOS.find(p => p.match(device.name || "")) || Lotus;
+    const led = new Led(device, proto);
+    device.addEventListener("gattserverdisconnected", () => { led.char = null; render(); });
+    leds.push(led); render();
+    status(`Connexion à ${led.name}…`);
+    await led.connect();
+    status(`${led.name} connectée.`); render();
+  } catch (e) {
+    if (e.name !== "NotFoundError") status("Erreur : " + e.message);
+  }
+}
+
+async function reconnect(led) {
+  try { status(`Reconnexion à ${led.name}…`); await led.connect(); status(`${led.name} connectée.`); }
+  catch (e) { status(`${led.name} : ${e.message}`); }
+  render();
+}
+
+function broadcast(build, only) {
+  const targets = leds.filter(l => l.connected && (!only || l.proto === only));
+  if (!targets.length) { status("Aucune LED connectée" + (only ? ` de type ${only.label}.` : ".")); return; }
+  targets.forEach(l => l.send(build(l)));
+}
+
+/* ---------- Interface ---------- */
+function render() {
+  const box = $("devices");
+  if (!leds.length) return;
+  box.innerHTML = "";
+  leds.forEach(l => {
+    const d = document.createElement("div");
+    d.className = "dev";
+    d.innerHTML = `<span class="pill ${l.connected ? "on" : ""}"></span>
+      <span class="name"><b></b><small>${l.proto.label} · ${l.connected ? "connectée" : "déconnectée"}</small></span>`;
+    d.querySelector("b").textContent = l.name;
+    const btn = document.createElement("button");
+    btn.textContent = l.connected ? "Réglage" : "Reconnecter";
+    btn.onclick = () => l.connected ? openCal(l) : reconnect(l);
+    d.appendChild(btn);
+    box.appendChild(d);
+  });
+}
+
+let color = store.get("color", "#ff8a3d");
+const PRESETS = ["#ff0000", "#ff7f00", "#ffff00", "#00ff00", "#00ffff",
+                 "#0000ff", "#8000ff", "#ff00ff", "#ffffff", "#ffb060"];
+function setColor(hex, send = true) {
+  color = hex; store.set("color", hex);
+  $("picker").value = hex;
+  document.documentElement.style.setProperty("--swatch", hex);
+  document.querySelectorAll("#swatches span").forEach(s => s.classList.toggle("sel", s.dataset.c === hex));
+  if (send) applyColor();
+}
+let colorTimer;
+function applyColor() {
+  clearTimeout(colorTimer);
+  colorTimer = setTimeout(() => {
+    const n = parseInt(color.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+    const br = +$("bright").value;
+    broadcast(l => l.proto.color(...l.adjust(r, g, b), br));
+  }, 80);
+}
+
+PRESETS.forEach(c => {
+  const s = document.createElement("span");
+  s.style.background = c; s.dataset.c = c;
+  s.onclick = () => setColor(c);
+  $("swatches").appendChild(s);
+});
+$("picker").addEventListener("input", e => setColor(e.target.value));
+$("bright").value = store.get("bright", 100); $("bOut").textContent = $("bright").value;
+$("bright").addEventListener("input", e => { $("bOut").textContent = e.target.value; store.set("bright", +e.target.value); applyColor(); });
+$("speed").addEventListener("input", e => { $("sOut").textContent = e.target.value; });
+$("add").onclick = addLed;
+$("on").onclick = () => broadcast(l => l.proto.power(true));
+$("off").onclick = () => broadcast(l => l.proto.power(false));
+[["fxKs", Keepsmile], ["fxLotus", Lotus]].forEach(([id, p]) => {
+  p.effects.forEach((n, i) => $(id).add(new Option(`${p.label} · ${n}`, i)));
+});
+$("runKs").onclick = () => broadcast(l => l.proto.effect(+$("fxKs").value, +$("speed").value, +$("bright").value), Keepsmile);
+$("runLotus").onclick = () => broadcast(l => l.proto.effect(+$("fxLotus").value, +$("speed").value, +$("bright").value), Lotus);
+
+/* ---------- Réglage couleur ---------- */
+ORDERS.forEach(o => $("order").add(new Option("Ordre " + o, o)));
+let calLed = null;
+function openCal(led) {
+  calLed = led;
+  const c = calib(led.name);
+  $("calTitle").textContent = "Réglage – " + led.name;
+  $("order").value = c.order;
+  ["R", "G", "B"].forEach((k, i) => { $("gain" + k).value = c.gain[i]; $("g" + k).textContent = c.gain[i]; });
+  $("cal").showModal();
+}
+function saveCal() {
+  const c = { order: $("order").value, gain: ["R", "G", "B"].map(k => +$("gain" + k).value) };
+  ["R", "G", "B"].forEach((k, i) => { $("g" + k).textContent = c.gain[i]; });
+  store.set("cal:" + calLed.name, c);
+  applyColor();
+}
+$("order").addEventListener("change", saveCal);
+["R", "G", "B"].forEach(k => $("gain" + k).addEventListener("input", saveCal));
+document.querySelectorAll("#cal [data-t]").forEach(b => b.onclick = () => {
+  const [r, g, bl] = b.dataset.t.split(",").map(Number);
+  calLed.send(calLed.proto.color(...calLed.adjust(r, g, bl), +$("bright").value));
+});
+$("calReset").onclick = () => { $("order").value = "RGB"; ["R", "G", "B"].forEach(k => $("gain" + k).value = 100); saveCal(); };
+$("calClose").onclick = () => $("cal").close();
+
+if (!navigator.bluetooth) $("nobt").hidden = false;
+setColor(color, false);
+</script>
+</body>
+</html>

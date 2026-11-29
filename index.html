@@ -184,9 +184,10 @@ class Led {
     if (!this.char) throw new Error("caractéristique d'écriture introuvable");
     await this.send(this.proto.init());
   }
-  adjust(r, g, b) {
-    const c = calib(this.name);
-    const v = { R: clamp(r * c.gain[0] / 100), G: clamp(g * c.gain[1] / 100), B: clamp(b * c.gain[2] / 100) };
+  /* Luminosité appliquée directement sur R, G, B (garde la teinte sur toutes les puces). */
+  adjust(r, g, b, br = 100) {
+    const c = calib(this.name), k = br / 100;
+    const v = { R: clamp(r * k * c.gain[0] / 100), G: clamp(g * k * c.gain[1] / 100), B: clamp(b * k * c.gain[2] / 100) };
     return [...c.order].map(k => v[k]);
   }
   send(packets) {
@@ -272,7 +273,7 @@ function applyColor() {
   colorTimer = setTimeout(() => {
     const n = parseInt(color.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
     const br = +$("bright").value;
-    broadcast(l => l.proto.color(...l.adjust(r, g, b), br));
+    broadcast(l => l.proto.color(...l.adjust(r, g, b, br), 100));
   }, 80);
 }
 
@@ -316,7 +317,7 @@ $("order").addEventListener("change", saveCal);
 ["R", "G", "B"].forEach(k => $("gain" + k).addEventListener("input", saveCal));
 document.querySelectorAll("#cal [data-t]").forEach(b => b.onclick = () => {
   const [r, g, bl] = b.dataset.t.split(",").map(Number);
-  calLed.send(calLed.proto.color(...calLed.adjust(r, g, bl), +$("bright").value));
+  calLed.send(calLed.proto.color(...calLed.adjust(r, g, bl, +$("bright").value), 100));
 });
 $("calReset").onclick = () => { $("order").value = "RGB"; ["R", "G", "B"].forEach(k => $("gain" + k).value = 100); saveCal(); };
 $("calClose").onclick = () => $("cal").close();

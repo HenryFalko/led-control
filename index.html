@@ -169,7 +169,7 @@ const $ = id => document.getElementById(id);
 const status = t => { $("status").textContent = t; };
 
 class Led {
-  constructor(device, proto) { this.device = device; this.proto = proto; this.char = null; this.queue = Promise.resolve(); }
+  constructor(device, proto) { this.device = device; this.proto = proto; this.char = null; this.busy = false; this.queue = Promise.resolve(); }
   get name() { return this.device.name || "LED"; }
   get connected() { return !!(this.device.gatt && this.device.gatt.connected && this.char); }
   async connect() {
@@ -214,23 +214,61 @@ async function addLed() {
       optionalServices: SERVICES,
     });
     if (leds.some(l => l.device.id === device.id)) { status("Cette LED est déjà ajoutée."); return; }
-    const proto = PROTOS.find(p => p.match(device.name || "")) || Lotus;
-    const led = new Led(device, proto);
-    device.addEventListener("gattserverdisconnected", () => { led.char = null; render(); });
-    leds.push(led); render();
+    const led = track(device);
     status(`Connexion à ${led.name}…`);
     await led.connect();
-    status(`${led.name} connectée.`); render();
+    status(`${led.name} connectée.`); render(); applyColor();
   } catch (e) {
     if (e.name !== "NotFoundError") status("Erreur : " + e.message);
   }
 }
 
+/* Ajoute une LED à la liste et la rebranche toute seule si elle décroche. */
+function track(device) {
+  const proto = PROTOS.find(p => p.match(device.name || "")) || Lotus;
+  const led = new Led(device, proto);
+  device.addEventListener("gattserverdisconnected", () => {
+    led.char = null; render();
+    setTimeout(() => autoConnect(led), 3000);
+  });
+  leds.push(led); render();
+  return led;
+}
+
+async function autoConnect(led, tries = 0) {
+  if (led.connected || led.busy) return;
+  led.busy = true;
+  try {
+    await led.connect();
+    status(`${led.name} connectée.`); render(); applyColor();
+  } catch {
+    render();
+    // nouvel essai toutes les 5 à 20 s tant que la page est ouverte (ex. retour dans la chambre)
+    setTimeout(() => autoConnect(led, tries + 1), Math.min(20000, 5000 * (tries + 1)));
+  } finally { led.busy = false; }
+}
+
+/* Au démarrage : retrouve les LEDs déjà autorisées dans Bluefy et s'y connecte. */
+async function autoStart() {
+  if (!navigator.bluetooth || !navigator.bluetooth.getDevices) return;
+  try {
+    const devices = (await navigator.bluetooth.getDevices())
+      .filter(d => PROTOS.some(p => p.match(d.name || "")));
+    if (!devices.length) return;
+    status(`Connexion automatique à ${devices.length} LED(s)…`);
+    devices.forEach(d => autoConnect(track(d)));
+  } catch (e) { /* navigateur sans mémoire des LEDs : on garde le bouton Ajouter */ }
+}
+
 async function reconnect(led) {
-  try { status(`Reconnexion à ${led.name}…`); await led.connect(); status(`${led.name} connectée.`); }
+  try { status(`Reconnexion à ${led.name}…`); await led.connect(); status(`${led.name} connectée.`); applyColor(); }
   catch (e) { status(`${led.name} : ${e.message}`); }
   render();
 }
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") leds.forEach(l => autoConnect(l));
+});
 
 function broadcast(build, only) {
   const targets = leds.filter(l => l.connected && (!only || l.proto === only));
@@ -324,6 +362,7 @@ $("calClose").onclick = () => $("cal").close();
 
 if (!navigator.bluetooth) $("nobt").hidden = false;
 setColor(color, false);
+autoStart();
 </script>
 </body>
 </html>
